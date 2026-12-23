@@ -79,6 +79,7 @@ h2{font-size:clamp(4rem,7.25vw,8.2rem);letter-spacing:-.061em;line-height:1.05;m
 .stats span{font-size:.44em;font-style:italic;letter-spacing:-.035em}
 .storyLink,.email{text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px;min-height:44px;font-weight:500}
 .storyLink,.email{display:inline-flex;align-items:center;font-size:clamp(1rem,1.16vw,1.25rem)}
+.links{display:flex;flex-flow:column wrap;max-width:100%;align-items:center;gap:.35rem;flex-shrink:0}
 .storyLink{flex-shrink:0;font-weight:600;min-height:0;padding:.6rem 0}
 #contact{grid-template-columns:minmax(0,41fr) minmax(0,59fr);align-content:start;padding-top:clamp(9.5rem,23svh,16rem)}
 #invitation{font-size:clamp(1.08rem,1.38vw,1.44rem);line-height:1.55;letter-spacing:-.013em;margin:1.25rem 0 1rem;max-width:48ch}
@@ -126,6 +127,7 @@ textarea{resize:vertical;min-height:6rem;line-height:1.45}
  .captions p{font-size:1rem}
  .storyLink{padding:.26rem 0 .7rem;font-size:1rem}
  #first-xi{align-items:center}
+ .links{flex-direction:row;gap:0 1.2rem}.links .storyLink{padding:.6rem 0}
  .captions .stats{font-size:clamp(3.7rem,19vw,6.5rem)}
  #invitation{margin-bottom:.2rem}
  #mail{margin-top:1.35rem}.pair{gap:1rem}
@@ -175,6 +177,7 @@ textarea{resize:vertical;min-height:6rem;line-height:1.45}
 }
 @media(min-width:761px) and (max-width:970px){
  .captions article{flex-wrap:wrap;gap:.22rem}
+ .links{flex-direction:row;gap:1.2rem;margin-top:.8rem}
  #workList small{font-size:.92rem}
 }
 .email{overflow-wrap:anywhere;max-width:100%}
@@ -226,7 +229,10 @@ textarea{resize:vertical;min-height:6rem;line-height:1.45}
     </article>
     <article id="recaptio" aria-label="Recaptio" hidden>
      <p>Recaptio helps businesses look after customers on WhatsApp. People can ask questions, check availability and book without leaving the chat.</p>
-     <a class="storyLink" href="#contact" data-about="Recaptio">Ask about Recaptio</a>
+     <div class="links">
+      <a class="compose" target="_blank" rel="noopener noreferrer" href="http://recaptio.app">Visit recaptio.app</a>
+      <a class="storyLink" href="#contact" data-about="Recaptio">Ask about Recaptio</a>
+     </div>
     </article>
     <article id="cybersecurity" aria-label="Cybersecurity" hidden>
      <p>I have years of experience in cybersecurity, investigating threats and working out how attacks happen. I also do malware analysis, taking suspicious files apart to see what they do.</p>
@@ -1154,12 +1160,13 @@ form.onsubmit=async e=>{
    method:'POST',
    // FormSubmit rejects requests without a referrer, which the page turns off.
    referrerPolicy:'origin',
-   headers:{'Content-Type':'application/json',Accept:'application/json'},
-   body:JSON.stringify({
+   headers:{Accept:'application/json'},
+   // Form encoding, unlike JSON, spares a slow extra round trip for CORS.
+   body:new URLSearchParams({
     name:who.value.trim(),email:reply.value.trim(),message:msg.value.trim(),
     _subject:(subject||'Portfolio')+' | '+who.value.trim(),_honey:form.elements._honey.value
    }),
-   signal:AbortSignal.timeout(20000)
+   signal:AbortSignal.timeout(60000)
   });
   const result=await response.json();
   if(!response.ok||String(result.success)!=='true')throw new Error(result.message);
