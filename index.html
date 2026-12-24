@@ -94,6 +94,12 @@ textarea{resize:vertical;min-height:6rem;line-height:1.45}
 #issue{color:var(--tone);margin-bottom:1rem}
 @keyframes enterText{from{opacity:.42;transform:translateY(.32rem)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:no-preference){html:not([data-paused=true]) .turn{animation:enterText .28s ease-out both}}
+/* --pan follows the camera: 0 on the main screen, 1 on the pages to its right. */
+.view.leaving{position:absolute;inset:0 0 auto}
+[data-panning] #home{transform:translateX(calc(var(--pan)*-100vw));opacity:calc(1 - var(--pan)*1.7)}
+[data-panning] .paper,[data-panning] #flight.leaving{transform:translateX(calc((1 - var(--pan))*100vw))}
+[data-panning] .paper,[data-panning] #flight{opacity:calc(var(--pan)*2.2 - 1.2)}
+[data-panning] :is(.local,.wordmark,.inside){opacity:max(1 - var(--pan)*2,var(--pan)*2 - 1)}
 @media(max-width:1050px){
  .paper{gap:5vw;grid-template-columns:minmax(0,40fr) minmax(0,60fr)}
  #workList a{padding-right:1.55rem;gap:.92rem}
@@ -271,15 +277,17 @@ function smooth(a,b,x){const t=limit((x-a)/(b-a));return t*t*(3-2*t)}
 function rng(seed){return ()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)}
 function circle(c,x,y,r,color){if(r<=0)return;c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,TAU);c.fill()}
 function layer(w,h){const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;return canvas}
-const paper=(v,home)=>{
- const start=home?[251,235,206]:[248,245,237],dusk=home?[179,128,100]:[147,145,140],blue=[44,55,72],end=[8,11,16];
+// inner: 0 on the main screen, 1 on the pages to its right.
+const paper=(v,inner)=>{
+ const tint=(a,b)=>a.map((n,i)=>mix(n,b[i],inner));
+ const start=tint([251,235,206],[248,245,237]),dusk=tint([179,128,100],[147,145,140]),blue=[44,55,72],end=[8,11,16];
  const [from,to,t]=v<.35?[start,dusk,smooth(.01,.35,v)]:v<.60?[dusk,blue,smooth(.35,.60,v)]:[blue,end,smooth(.60,.9,v)];
  return 'rgb('+from.map((n,i)=>Math.round(mix(n,to[i],t))).join(',')+')'
 };
 const solarBody={x:2373,y:1727,r:1969};
 function createSky(){
  const rand=rng(11182026), stars=[],plumes=[],streams=[],particles=[];
- let disk,grain,planet,skyLight,plasma,pc,flare,ready=false;
+ let disk,softDisk,globe,moon,grain,planet,skyLight,plasma,pc,flare,ready=false;
  let backgroundStars,backgroundWidth=0,backgroundHeight=0;
  const {x:cx,y:cy,r:R}=solarBody;
  const limb=(theta,alt=0)=>[cx-(R+alt)*Math.cos(theta),cy-(R+alt)*Math.sin(theta)];
@@ -351,6 +359,93 @@ function createSky(){
   circle(body,60,60,55,'#ac3d06');circle(body,62,60,53,'#441507');circle(body,65,62,50,'#2c100b');
   ready=true
  }
+ // The illustration holds one corner of the Sun. Scatter turned pieces of it over
+ // the rest and carry its limb all the way round, so the camera can pan past.
+ function wholeSun(){
+  if(globe||!ready)return;
+  const w=1672,pad=300,h=941,H=h+pad,read=layer(w,H).getContext('2d',{willReadFrequently:true}),random=rng(77123);
+  read.drawImage(disk,0,0);const src=read.getImageData(0,0,w,H).data;
+  softDisk=layer(w,H);const s=softDisk.getContext('2d');
+  s.drawImage(disk,0,0);s.globalCompositeOperation='destination-in';
+  for(const [x0,y0,x1,y1] of [[w-240,0,w,0],[0,H-200,0,H]]){
+   const g=s.createLinearGradient(x0,y0,x1,y1);g.addColorStop(0,'#000');g.addColorStop(1,'#0000');
+   s.fillStyle=g;s.fillRect(0,0,w,H)
+  }
+  const reach=R+62,k=innerWidth>760?.36:.25,n=Math.ceil(reach*2*k),el=layer(n,n),c=el.getContext('2d');
+  const a=210,pieces=[];
+  while(pieces.length<14){
+   const x=mix(700,w-a,random()),y=mix(a,h-a,random());if(Math.hypot(x-cx,y-cy)+a>R*.95)continue;
+   const piece=layer(a*2*k,a*2*k),q=piece.getContext('2d');q.scale(k,k);q.drawImage(disk,a-x,a-y-pad);
+   q.globalCompositeOperation='multiply';q.fillStyle='#ffe37a';q.fillRect(0,0,a*2,a*2);
+   const g=q.createRadialGradient(a,a,a*.45,a,a,a);g.addColorStop(0,'#000');g.addColorStop(1,'#0000');
+   q.globalCompositeOperation='destination-in';q.fillStyle=g;q.fillRect(0,0,a*2,a*2);pieces.push(piece)
+  }
+  c.scale(k,k);circle(c,reach,reach,R*.96,'#df4a08');
+  const spots=[];
+  for(let y=-R;y<R;y+=172)for(let x=-R;x<R;x+=172){
+   const X=x+(random()-.5)*150,Y=y+(random()-.5)*150;if(Math.hypot(X,Y)<R*.86)spots.push([X,Y,random()])
+  }
+  for(const [x,y] of spots.sort((i,j)=>i[2]-j[2])){
+   c.save();c.translate(reach+x,reach+y);c.rotate(random()*TAU);c.drawImage(pieces[Math.floor(random()*pieces.length)],-a,-a,a*2,a*2);c.restore()
+  }
+  const rim=layer(n,n),e=rim.getContext('2d'),im=e.createImageData(n,n),out=im.data;
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+   const dx=i/k-reach,dy=j/k-reach,rad=Math.hypot(dx,dy);if(rad>reach||rad<R*.84)continue;
+   let th=(Math.atan2(dy,dx)+TAU)%.54;th=.56+(th>.27?.54-th:th);
+   const at=4*((Math.round(cy-rad*Math.sin(th))+pad)*w+Math.round(cx-rad*Math.cos(th))),q=4*(j*n+i);
+   for(let l=0;l<3;l++)out[q+l]=src[at+l];
+   out[q+3]=src[at+3]*smooth(R*.84,R*.93,rad)*(1-smooth(R+18,R+58,rad))
+  }
+  e.putImageData(im,0,0);c.drawImage(rim,0,0,reach*2,reach*2);globe={el,reach}
+ }
+ // Cratered globe lit from the left, where the Sun went.
+ function fullMoon(){
+  if(moon)return;
+  const n=innerWidth>760?900:560,r=n/2-2,land=new Float32Array(n*n),bright=new Float32Array(n*n),random=rng(5071969);
+  const hash=(x,y,z)=>{let q=Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(z,1274126177);q=Math.imul(q^q>>>13,1103515245);return ((q^q>>>16)>>>0)/4294967296};
+  const noise=(x,y,z)=>{
+   const X=Math.floor(x),Y=Math.floor(y),Z=Math.floor(z),u=smooth(0,1,x-X),v=smooth(0,1,y-Y),t=smooth(0,1,z-Z);
+   const row=(b,c)=>mix(hash(X,b,c),hash(X+1,b,c),u);
+   return mix(mix(row(Y,Z),row(Y+1,Z),v),mix(row(Y,Z+1),row(Y+1,Z+1),v),t)
+  };
+  const cloud=(x,y,z,o)=>{let sum=0,a=.5,all=0;while(o--){sum+=a*noise(x,y,z);all+=a;a*=.52;x*=2.07;y*=2.07;z*=2.07}return sum/all};
+  for(let i=0;i<1300;i++){
+   const th=random()*TAU,ring=Math.sqrt(random())*.985,x=ring*Math.cos(th),y=ring*Math.sin(th),z=Math.sqrt(1-ring*ring);
+   const size=.007+.088*random()**9,far=size*1.7,young=random()>.95?.2:0;
+   const from=v=>Math.max(0,Math.floor((v-far)*r+n/2)),to=v=>Math.min(n,(v+far)*r+n/2);
+   for(let v=from(y);v<to(y);v++)for(let u=from(x);u<to(x);u++){
+    const X=(u-n/2)/r,Y=(v-n/2)/r,m=X*X+Y*Y;if(m>=1)continue;
+    const q=Math.hypot(X-x,Y-y,Math.sqrt(1-m)-z)/size;if(q>1.7)continue;
+    land[v*n+u]+=size**.86*((q<1?-.1*(1-q**4):0)+.055*Math.exp(-(((q-1)/.24)**2)));
+    bright[v*n+u]+=young*(1-smooth(.7,1.7,q))
+   }
+  }
+  const el=layer(n,n),c=el.getContext('2d'),im=c.createImageData(n,n),out=im.data,sun=[-.70,-.40,.59];
+  for(let v=1;v<n-1;v++)for(let u=1;u<n-1;u++){
+   const x=(u-n/2)/r,y=(v-n/2)/r,m=x*x+y*y;if(m>=1)continue;
+   const k=v*n+u,z=Math.sqrt(1-m),rough=cloud(x*9+4,y*9,z*9,4)-.5;
+   const sea=smooth(.44,.56,cloud(x*1.6+8.3,y*1.6+2.1,z*1.6+5,5));
+   const relief=r*.62*(z*.7+.3);
+   const nx=x-(land[k+1]-land[k-1])*relief+rough*.22,ny=y-(land[k+n]-land[k-n])*relief+rough*.18;
+   const light=limit((nx*sun[0]+ny*sun[1]+z*sun[2])/Math.hypot(nx,ny,z))**.72;
+   const tone=(mix(.95,.52,sea)+rough*.34+bright[k])*(light*.97+.035);
+   out[4*k]=limit(238*tone,0,255);out[4*k+1]=limit(mix(230,234,sea)*tone,0,255);out[4*k+2]=limit(mix(214,232,sea)*tone,0,255);
+   out[4*k+3]=255*(1-smooth(.994,1,Math.sqrt(m)))
+  }
+  c.putImageData(im,0,0);moon=el
+ }
+ function drawMoon(c,w,h,p,cam){
+  const show=smooth(.45,.98,p);if(!show||!cam.pan)return;
+  fullMoon();
+  const narrow=w<=760,r=narrow?w*.21:Math.min(h*.31,w*.2);
+  const x=w*(narrow?.98:1.005+.1*cam.aside)+(1-cam.pan)*w*.6;
+  const y=(narrow?Math.max(h*.2,r+60):h*mix(.43,.93,cam.drop))+(1-show)*h*.3-cam.scroll;
+  if(x-r*2>w||y+r*2<0)return;
+  const halo=c.createRadialGradient(x,y,r*.9,x,y,r*2);
+  halo.addColorStop(0,'rgba(203,213,232,.15)');halo.addColorStop(.35,'rgba(170,188,220,.05)');halo.addColorStop(1,'rgba(150,170,210,0)');
+  c.globalAlpha=show;c.fillStyle=halo;c.fillRect(x-r*2,y-r*2,r*4,r*4);
+  circle(c,x,y,r-1,'#0b0e13');c.drawImage(moon,x-r,y-r,r*2,r*2);c.globalAlpha=1
+ }
  // Temperature field on a rotating sphere. Offset frequencies keep the visible
  // convection cells from expanding or pulsing in lockstep.
  function convection(t){
@@ -368,11 +463,16 @@ function createSky(){
   }
   u.globalAlpha=1
  }
- function photosphere(c,t,p,planetX,planetY){
-  c.drawImage(disk,0,-300);
+ function photosphere(c,t,p,planetX,planetY,pan){
+  if(pan){
+   wholeSun();c.drawImage(globe.el,cx-globe.reach,cy-globe.reach,globe.reach*2,globe.reach*2);c.drawImage(softDisk,0,-300)
+  }
+  // The full illustration and its glow end at the frame, so they fade as the camera leaves it.
+  const still=1-smooth(0,.13,pan);
+  if(still){c.globalAlpha=still;c.drawImage(disk,0,-300);c.globalAlpha=1}
   c.save();
   c.globalCompositeOperation='lighter';
-  convection(t);c.globalAlpha=.49;c.drawImage(plasma,520,0,1152,936);
+  if(still){convection(t);c.globalAlpha=.49*still;c.drawImage(plasma,520,0,1152,936)}
   c.lineCap='round';
   for(let j=0;j<88;j++){
    const a=j*.1129+.6,theta=.415+.652*((j*.65126)%1)+.007*Math.sin(t*.51+a*11);
@@ -432,7 +532,7 @@ function createSky(){
  }
  // Tiny distant stars remain stable between frames. Their irregular clusters
  // follow the diagonal of the daytime limb, clear of the main text.
- function starClusters(c,w,h,p){
+ function starClusters(c,w,h,p,pan){
   if(p<.52)return;
   if(w!==backgroundWidth||h!==backgroundHeight){
    backgroundWidth=w;backgroundHeight=h;
@@ -461,14 +561,14 @@ function createSky(){
    }
   }
   const turn=1-p;
-  c.globalAlpha=smooth(.52,.98,p);
-  c.drawImage(backgroundStars,-.88*w*turn,-.27*h*turn,w*(1+.88*turn),h*(1+.27*turn));
+  c.globalAlpha=smooth(.52,.98,p)*(1-smooth(.35,1,pan));
+  c.drawImage(backgroundStars,-.88*w*turn-pan*w*.8,-.27*h*turn,w*(1+.88*turn),h*(1+.27*turn));
   c.globalAlpha=1
  }
- function field(c,w,h,t,p,home){
+ function field(c,w,h,t,p,pan){
   const level=smooth(.15,.83,p);if(!level)return;
-  if(home)starClusters(c,w,h,p);
-  const f=Math.max(w*.75,h*.82),yaw=(p-1)*1.02,pitch=(p-1)*.33;
+  if(pan<1)starClusters(c,w,h,p,pan);
+  const f=Math.max(w*.75,h*.82),yaw=(p-1)*1.02-pan*.94,pitch=(p-1)*.33;
   const co=Math.cos(pitch),si=Math.sin(pitch),strength=limit(w*h/910000,.88,1.33);
   for(let i=0;i<Math.round(strength*3150);i++){
    const s=stars[i],a=s.a+yaw,b=s.b,r=Math.cos(b),v=Math.sin(b);
@@ -478,12 +578,12 @@ function createSky(){
    const flux=.85+.11*Math.sin(t*s.v+s.k)+.04*Math.sin(t*.54+s.k*8);
    const energy=level*flux*(.87+.13*s.z);
    c.globalAlpha=energy;
-   circle(c,x,y,s.r*(home?1.27:1.04),s.col);
+   circle(c,x,y,s.r*mix(1.27,1.04,pan),s.col);
    if(s.z>.65){
     c.globalAlpha=energy*.15;circle(c,x,y,s.r*1.9,s.col);
     c.globalAlpha=energy*.068;circle(c,x,y,s.r*2.88,s.col);
-    if(s.z>.94&&home){
-     c.globalAlpha=energy*.028;circle(c,x,y,s.r*4.4,s.col)
+    if(s.z>.94&&pan<1){
+     c.globalAlpha=energy*.028*(1-pan);circle(c,x,y,s.r*4.4,s.col)
     }
    }
   }
@@ -518,29 +618,39 @@ function createSky(){
   };
   trail(.52,10.4,.97,false);trail(5.2,24.3,1.74,true)
  }
- function paint(c,w,h,t,p,nightAge,home=true,moving=false){
-  c.globalAlpha=1;c.globalCompositeOperation='source-over';c.fillStyle=paper(p,home);c.fillRect(0,0,w,h);
-  if(home&&p<.76&&ready){
-   c.globalAlpha=.72*(1-smooth(.015,.39,p));c.fillStyle=c.createPattern(grain,'repeat');c.fillRect(0,0,w,h);c.globalAlpha=1
+ // cam.pan: 0 on the main screen, 1 on the pages to its right. cam.drop lowers the Moon clear of
+ // the contact form and cam.aside moves it off the Recaptio name.
+ function paint(c,w,h,t,p,nightAge,cam,moving=false){
+  const {pan}=cam;
+  c.globalAlpha=1;c.globalCompositeOperation='source-over';c.fillStyle=paper(p,pan);c.fillRect(0,0,w,h);
+  if(pan<1&&p<.76&&ready){
+   c.globalAlpha=.72*(1-smooth(.015,.39,p))*(1-pan);c.fillStyle=c.createPattern(grain,'repeat');c.fillRect(0,0,w,h);c.globalAlpha=1
   }
-  if(p>.15)field(c,w,h,t,home?p:.15+(p-.15)*.35,home);
-  if(home&&ready&&p<.985){
+  if(p>.15)field(c,w,h,t,mix(p,.15+(p-.15)*.35,pan),pan);
+  drawMoon(c,w,h,p,cam);
+  if(pan<1&&ready&&p<.985){
    const ratio=w/h,zoom=Math.max(w/1672,(.75+.25*smooth(.5,1.3,ratio))*h/941);
    const clearance=mix(.018,.064,smooth(.49,1.30,ratio))*(1-smooth(1.81,2.38,ratio));
    const startX=clearance*w+(ratio>=1672/941?0:mix(.35,572/1672,smooth(.5,1.77,ratio))*w-572*zoom);
    const startY=(h-941*zoom)*(ratio>1.78?.46:1);
-   const easeOut=p*p*(2-p),pan=w*(p*.64+easeOut*.17),tilt=h*(p*.42+easeOut*.13);
+   const easeOut=p*p*(2-p),shift=w*(p*.64+easeOut*.17),tilt=h*(p*.42+easeOut*.13);
    const perspective=1-.19*p-.085*easeOut;
-   c.save();c.translate(w*.5+pan,h*.5+tilt);c.rotate(.119*p);c.scale(perspective,perspective);
+   c.save();
+   if(pan){
+    // The Sun draws away as it crosses, then leaves on the left.
+    const x=startX+cx*zoom,y=startY+cy*zoom,small=.6*Math.min(h,w*1.2),k=mix(1,small/(R*zoom),smooth(0,.72,pan));
+    c.translate(mix(x,-1.12*small,pan),mix(y,h*.56,smooth(0,.8,pan)));c.scale(k,k);c.translate(-x,-y)
+   }
+   c.translate(w*.5+shift,h*.5+tilt);c.rotate(.119*p);c.scale(perspective,perspective);
    c.translate(startX-w*.5,startY-h*.5);c.scale(zoom,zoom);
    // The foreground transit stays within the sun on portrait and wide crops.
    const planetX=(.862*w-startX)/zoom;
    const planetY=((.53+.31*(1-smooth(.5,1.25,ratio)))*h-startY)/zoom;
-   photosphere(c,t,p,planetX,planetY);c.restore();
+   photosphere(c,t,p,planetX,planetY,pan);c.restore();
   }
-  if(p>.997&&!moving&&nightAge>=0)meteors(c,w,h,nightAge)
+  if(p>.997&&!moving&&nightAge>=0){c.translate(-pan*w,0);meteors(c,w,h,nightAge)}
  }
- return {prepare,paint}
+ return {prepare,paint,wholeSun,fullMoon}
 }
 
 </script>
@@ -904,6 +1014,8 @@ const works=['first-xi','recaptio','cybersecurity'];
 let page='',project='',subject='',w=0,h=0,sw=0,sh=0,scale=1;
 let paused=reduced.matches,frame=0,last=null,skyAge=0,age=0,nightAge=0;
 let goal=+(new URLSearchParams(location.search).get('theme')==='night'),position=goal;
+// The camera sits on the main screen (0) or on the pages to its right (1).
+let pan=0,drop=0,aside=0,leaving='',leftAt=0;
 let redraw=true,visibleTone=-1,stageVisible=true,solarReady=false;
 const lisbon=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Lisbon',hour:'2-digit',minute:'2-digit'});
 function tick(){
@@ -1000,20 +1112,41 @@ function drawProduct(){
  artCtx.restore()
 }
 function palette(p){
- const night=+(p>=(page==='home'?.446:.436));
+ const night=+(p>=.44);
  if(visibleTone!==night){
   visibleTone=night;root.dataset.theme=night?'night':'day';indexMarks()
  }
- const color=paper(p,page==='home');
+ const color=paper(p,smooth(0,1,pan));
  root.style.setProperty('--paper',color);
  $('meta[name=theme-color]').content=color;
+}
+function moveCamera(step){
+ const inner=+(page!=='home');
+ if(inner)[drop,aside]=[[drop,'contact'],[aside,'recaptio']].map(([now,place])=>{
+  const there=+(place===(project||page));
+  return paused||!pan?there:limit(now+(there?1:-1)*step/.9)
+ });
+ pan=paused?inner:limit(pan+(inner?1:-1)*step/1.7);
+ const v=smooth(0,1,pan);
+ root.style.setProperty('--pan',v);
+ if(v>.5===!!inner)root.dataset.page=page;
+ if(pan!==inner||!('panning' in root.dataset))return;
+ delete root.dataset.panning;
+ $('#'+leaving).hidden=true;settle(leaving);leaving='';showFlight()
+}
+function settle(id){
+ const view=$('#'+id);view.classList.remove('leaving');view.inert=false;view.style.top=''
+}
+function showFlight(){
+ flight.classList.remove('leaving');flight.hidden=project!=='cybersecurity';
+ if(flight.hidden&&flight.width>300){flight.width=1;flight.height=1}
 }
 function setMotion(value){
  paused=value;root.dataset.paused=String(paused);
  const action=paused?'Play motion':'Pause motion';
  $('#motion').title=action;$('#motion').setAttribute('aria-label',action);
  if(paused){
-  position=goal;
+  position=goal;moveCamera(0);
   if(project==='cybersecurity'&&age%13.45>5.33&&age%13.45<7.34)age=0
  }
  last=null;redraw=true;requestPaint()
@@ -1031,7 +1164,8 @@ function requestPaint(){
 }
 function render(now){
  frame=0;if(document.hidden)return;
- const turning=position!==goal;
+ const panning='panning' in root.dataset,gliding=page!=='home'&&(drop!==+(page==='contact')||aside!==+(project==='recaptio'));
+ const turning=position!==goal||panning||gliding;
  const active=page==='products'&&stageVisible;
  const step=last===null?0:Math.min(.10,(now-last)/1000);
  if(!redraw&&step<(turning||active&&project==='cybersecurity'?1/61:1/31)){
@@ -1040,20 +1174,22 @@ function render(now){
  last=now;
  if(!paused){
   skyAge+=step;
-  if(active)age+=step;
-  if(turning)position=limit(position+(goal?1:-1)*step/(page==='home'?1.94:.8));
-  else if(position===1&&page==='home')nightAge+=step
+  if(active&&!panning)age+=step;
+  if(panning||gliding)moveCamera(step);
+  if(position!==goal)position=limit(position+(goal?1:-1)*step/(page==='home'?1.94:.8));
+  else if(position===1&&pan<1)nightAge+=step
  }
  const p=smooth(0,1,position);
  if(redraw||turning)palette(p);
  if(redraw||turning||page==='home'){
   ctx.save();
-  sky.paint(ctx,w,h,skyAge,p,page==='home'?nightAge:-1,page==='home',turning);
+  const cam={pan:smooth(0,1,pan),drop:smooth(0,1,drop),aside:smooth(0,1,aside),scroll:page==='home'?leftAt:scrollY};
+  sky.paint(ctx,w,h,skyAge,p,pan<1?nightAge:-1,cam,position!==goal);
   ctx.restore()
  }
  if(page==='products'&&(active||redraw||turning))drawProduct();
  redraw=false;
- if(!paused&&(page==='home'||active||position!==goal))requestPaint();
+ if(!paused&&(page==='home'||active||turning))requestPaint();
  else last=null
 }
 function focusWork(){
@@ -1067,27 +1203,39 @@ function display(initial=false){
  let [view,item]=location.hash.slice(1).split('/');
  if(!['home','products','contact'].includes(view))view='home';
  if(!works.includes(item))item=works[0];
- const changed=page!==view;
+ const changed=page!==view,crossing=changed&&!initial&&!paused&&(page==='home')!==(view==='home');
+ if(crossing){
+  // Both pages stay on screen while the camera travels between them.
+  if(leaving)settle(leaving);
+  leaving=page;leftAt=scrollY;
+  const old=$('#'+leaving);old.classList.add('leaving');old.inert=true;old.style.top=-leftAt+'px';
+  root.style.setProperty('--pan',smooth(0,1,pan));root.dataset.panning=''
+ }
  page=view;project=page==='products'?item:'';
- root.dataset.page=page;
+ if(!leaving){
+  root.dataset.page=page;pan=+(page!=='home');
+  if(initial||paused){drop=+(page==='contact');aside=+(project==='recaptio')}
+ }
  document.title=page==='home'?'Mike Marques':(page==='products'?'Products':'Contact')+' | Mike Marques';
- $$('.view').forEach(s=>s.hidden=s.id!==page);
+ $$('.view').forEach(s=>s.hidden=s.id!==page&&s.id!==leaving);
  $$('.inside a,#workList a').forEach(a=>{
   if(a.hash==='#'+page||a.hash==='#products/'+project)a.setAttribute('aria-current','page');
   else a.removeAttribute('aria-current')
  });
  $$('.captions article').forEach(a=>a.hidden=a.id!==item);
- flight.hidden=project!=='cybersecurity';
- if(flight.hidden&&flight.width>300){flight.width=1;flight.height=1}
+ if(leaving==='products'&&!flight.hidden)flight.classList.add('leaving');
+ else showFlight();
  if(page==='contact'){
   $('#invitation').textContent=subject==='Recaptio'?'What would you like to know about Recaptio?':
    subject==='Cybersecurity'?'What would you like to investigate?':'What are you working on?'
  }else subject='';
- age=paused&&project==='first-xi'?1.84:0;nightAge=0;stageVisible=true;
+ age=paused&&project==='first-xi'?1.84:0;stageVisible=true;
+ if(!crossing||page==='home')nightAge=0;
  if(changed)window.scrollTo(0,0);
  if(!initial){
   const section=changed?$('#'+page):$('.captions');
-  section.classList.remove('turn');void section.offsetHeight;section.classList.add('turn');
+  if(crossing)$$('.view').forEach(s=>s.classList.remove('turn'));
+  else{section.classList.remove('turn');void section.offsetHeight;section.classList.add('turn')}
   if(changed)section.querySelector('h1,h2')?.focus({preventScroll:true})
  }
  fit();
@@ -1105,7 +1253,7 @@ reduced.addEventListener('change',e=>setMotion(e.matches));
 addEventListener('hashchange',()=>display());
 addEventListener('resize',fit);
 addEventListener('scroll',()=>{
- if(project==='cybersecurity'){redraw=true;requestPaint()}
+ if(project==='cybersecurity'||page!=='home'&&position){redraw=true;requestPaint()}
 },{passive:true});
 document.addEventListener('visibilitychange',()=>{
  if(frame)cancelAnimationFrame(frame);
@@ -1117,9 +1265,13 @@ if('IntersectionObserver' in window)new IntersectionObserver(items=>{
 if('ResizeObserver' in window){
  const boxes=new ResizeObserver(fit);boxes.observe(space);boxes.observe(stage)
 }
+// Draw what lies outside the first view while nothing else is happening.
+function warmUp(task){
+ if('requestIdleCallback' in window)requestIdleCallback(task,{timeout:4000});else setTimeout(task,600)
+}
 function loadSolar(){
  const src=$('#solar-source');if(solarReady||!src.naturalWidth)return;
- try{sky.prepare(src);solarReady=true;redraw=true;requestPaint()}
+ try{sky.prepare(src);solarReady=true;redraw=true;requestPaint();warmUp(sky.wholeSun);warmUp(sky.fullMoon)}
  catch{
   // Browsers that isolate individual file:// assets still get the printed cover.
   root.dataset.cover='still'
